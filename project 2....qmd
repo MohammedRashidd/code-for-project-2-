@@ -1,0 +1,320 @@
+---
+title: "Inferential and Modeling Analysis of Social Media Impact on Student Life"
+author: ".."
+format: html
+editor: visual
+---
+
+## introduction:
+
+Social media is an important part of students’ daily lives today, influencing key aspects such as academic performance, sleep patterns, and mental health. In this project, we analyze the impact of social media usage on students using real-world data. To better understand these effects, we apply a range of statistical and modeling techniques, including correlation analysis, ANOVA, chi-square tests, logistic regression, and Principal Component Analysis (PCA). These methods help us explore the relationships between social media use, academic performance, and overall student well-being.
+
+```{r}
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+library(caret)
+library(pROC)
+library(broom)
+library(knitr)
+```
+
+```{r}
+# Load data
+data <- read_csv("Social_media_impact_on_life.csv")
+
+# Remove "Other" values
+data <- data %>%
+  filter(
+    Gender != "Other",
+    Academic_Level != "Other",
+    Most_Used_Platform != "Other",
+    Affects_Academic_Performance != "Other",
+    Overall_Impact != "Other"
+  )
+
+#Responses labeled “Other” were excluded to avoid sparse categories and unstable estimates in inferential/modeling procedures.
+
+# Convert categorical variables
+
+data$Gender <- as.factor(data$Gender)
+data$Academic_Level <- as.factor(data$Academic_Level)
+data$Most_Used_Platform <- as.factor(data$Most_Used_Platform)
+data$Affects_Academic_Performance <- as.factor(data$Affects_Academic_Performance)
+data$Overall_Impact <- as.factor(data$Overall_Impact)
+
+
+str(data)
+summary(data)
+```
+
+```{r}
+#Pearson Correlation:
+
+# Usage vs Mental Health
+cor.test(data$Avg_Daily_Usage_Hours, data$Mental_Health_Score, method = "pearson")
+
+# Usage vs Sleep
+cor.test(data$Avg_Daily_Usage_Hours, data$Sleep_Hours_Per_Night, method = "pearson")
+```
+
+A Pearson correlation test was conducted to examine the relationship between average daily social media usage and sleep duration. The results indicate a statistically significant relationship between the two variables. The p-value is 2.2 × 10⁻¹⁶, which is far below the standard significance level of 0.05. This provides very strong evidence against the null hypothesis of no correlation.
+
+```{r}
+#One-Way ANOVA
+anova_model <- aov(Mental_Health_Score ~ Overall_Impact, data = data)
+summary(anova_model)
+
+# Post-hoc
+TukeyHSD(anova_model)
+```
+
+A one-way ANOVA was conducted to examine whether mental health scores differ based on overall social media impact.Since the p-value is far below 0.05, we reject the null hypothesis that all group means are equal. This indicates that overall social media impact has a significant effect on mental health scores.
+
+A Tukey post-hoc test was performed to identify which specific groups differ from each other. The results show that some group pairs show significant difference in their mean mental health
+
+```{r}
+#Scatter plot: Social media usage vs mental health
+ggplot(data, aes(x = Avg_Daily_Usage_Hours, y = Mental_Health_Score)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Relationship Between Social Media Usage and Mental Health",
+    x = "Average Daily Usage Hours",
+    y = "Mental Health Score"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# Create usage groups
+data$Usage_Level <- cut(
+  data$Avg_Daily_Usage_Hours,
+  breaks = c(0, 2, 5, 10),
+  labels = c("Low", "Moderate", "High"),
+  include.lowest = TRUE
+)
+
+# Box plot
+ggplot(data, aes(x = Usage_Level, y = Sleep_Hours_Per_Night)) +
+  geom_boxplot(fill = "skyblue") +
+  labs(
+    title = "Sleep Duration Across Social Media Usage Levels",
+    x = "Usage Level",
+    y = "Sleep Hours Per Night"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+summary_data <- data %>%
+  group_by(Overall_Impact) %>%
+  summarise(
+    mean_mh = mean(Mental_Health_Score),
+    sd_mh = sd(Mental_Health_Score),
+    n = n(),
+    se = sd_mh / sqrt(n)
+  )
+
+ggplot(summary_data, aes(x = Overall_Impact, y = mean_mh)) +
+  geom_col(fill = "grey") +
+  geom_errorbar(aes(ymin = mean_mh - se, ymax = mean_mh + se), width = 0.2) +
+  labs(
+    title = "Average Mental Health Score by Social Media Impact",
+    x = "Overall Impact",
+    y = "Mean Mental Health Score"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# chi square test
+table_data <- table(data$Overall_Impact, data$Affects_Academic_Performance)
+
+table_data
+
+chisq.test(table_data)
+```
+
+A Chi-square test of independence was conducted to examine the relationship between overall social media impact and whether academic performance is affected.
+
+The results show a highly statistically significant association between the two variables, with\
+χ²(2) = 833.23, p \< 2.2 × 10⁻¹⁶.
+
+Since the p-value is far below 0.05, we reject the null hypothesis of independence. This indicates that overall social media impact is strongly associated with academic performance outcomes.
+
+```{r}
+#summary
+summary_data <- data %>%
+  group_by(Overall_Impact) %>%
+  summarise(
+    Mean = mean(Mental_Health_Score, na.rm = TRUE),
+    Median = median(Mental_Health_Score, na.rm = TRUE),
+    SD = sd(Mental_Health_Score, na.rm = TRUE),
+    Count = n()
+  )
+
+summary_data
+```
+
+```{r}
+# Method 1: Logistic Regression
+#The purpose of this model is to predict whether social media affects academic performance using demographic, behavioral, and well-being variables.
+
+
+set.seed(123)
+
+train_index <- createDataPartition(
+  data$Affects_Academic_Performance,
+  p = 0.7,
+  list = FALSE
+)
+
+train_data <- data[train_index, ]
+test_data  <- data[-train_index, ]
+
+dim(train_data)
+dim(test_data)
+
+# Fit the Logistic Regression Model
+
+logit_model <- glm(
+  Affects_Academic_Performance ~ Age + Gender + Academic_Level +
+    Avg_Daily_Usage_Hours + Most_Used_Platform +
+    Sleep_Hours_Per_Night + Mental_Health_Score + Overall_Impact,
+  data = train_data,
+  family = binomial
+)
+
+summary(logit_model)
+```
+
+```{r}
+#odds ratio
+
+odds_ratios <- tidy(logit_model, exponentiate = TRUE, conf.int = TRUE)
+kable(odds_ratios, digits = 3, caption = "Odds Ratios for Logistic Regression")
+```
+
+```{r}
+# Predictions and Confusion Matrix
+
+test_prob <- predict(logit_model, newdata = test_data, type = "response")
+
+test_pred <- ifelse(test_prob > 0.5, "Yes", "No") %>%
+  factor(levels = c("No", "Yes"))
+
+conf_mat <- confusionMatrix(
+  data = test_pred,
+  reference = test_data$Affects_Academic_Performance,
+  positive = "Yes"
+)
+
+conf_mat
+```
+
+The confusion matrix was used to evaluate the performance of the logistic regression model in predicting whether social media affects academic performance.
+
+The model achieved an overall accuracy of 83.37%, indicating that it correctly classified a high proportion of observations. This suggests that the model has good predictive performance.
+
+```{r}
+# ROC Curve and AUC
+
+roc_obj <- roc(
+  response = test_data$Affects_Academic_Performance,
+  predictor = test_prob,
+  levels = c("No", "Yes"),
+  direction = "<"
+)
+
+auc_value <- auc(roc_obj)
+auc_value
+
+plot(roc_obj, main = "ROC Curve for Logistic Regression")
+abline(a = 0, b = 1, lty = 2)
+```
+
+The shape of the ROC curve, which rises steeply toward the top-left corner, suggests that the model has high sensitivity and good specificity across different classification thresholds. This indicates that the model is effective at correctly identifying both affected and non-affected students.
+
+```{r}
+# Logistic Regression Interpretation
+
+accuracy_value <- conf_mat$overall["Accuracy"]
+sensitivity_value <- conf_mat$byClass["Sensitivity"]
+specificity_value <- conf_mat$byClass["Specificity"]
+
+logistic_metrics <- tibble(
+  Metric = c("Accuracy", "Sensitivity", "Specificity", "AUC"),
+  Value = c(
+    as.numeric(accuracy_value),
+    as.numeric(sensitivity_value),
+    as.numeric(specificity_value),
+    as.numeric(auc_value)
+  )
+)
+
+kable(logistic_metrics, digits = 3, caption = "Classification Performance Metrics")
+```
+
+```{r}
+#Method 2: Principal Component Analysis (PCA)
+# Select Numerical Variables
+num_data <- data %>%
+  select(Age, Avg_Daily_Usage_Hours, Sleep_Hours_Per_Night, Mental_Health_Score) %>%
+  drop_na()
+
+head(num_data)
+
+#Run PCA 
+
+pca_model <- prcomp(num_data, center = TRUE, scale. = TRUE)
+
+summary(pca_model)
+```
+
+Principal Component Analysis (PCA) was conducted to reduce the dimensionality of the dataset and identify the main patterns among the variables: age, daily social media usage, sleep hours, and mental health score.
+
+The results show that the first principal component (PC1) explains 65.7% of the total variance, while the second principal component (PC2) explains 24.8%. Together, the first two components account for approximately 90.5% of the total variance in the data.
+
+```{r}
+explained_var <- pca_model$sdev^2
+prop_var <- explained_var / sum(explained_var)
+cum_var <- cumsum(prop_var)
+
+variance_table <- tibble(
+  Component = paste0("PC", 1:length(prop_var)),
+  Explained_Variance = prop_var,
+  Cumulative_Variance = cum_var
+)
+
+kable(variance_table, digits = 3, caption = "Explained Variance by Principal Component")
+```
+
+```{r}
+# Scree Plot
+
+plot(
+  prop_var,
+  type = "b",
+  pch = 19,
+  xlab = "Principal Component",
+  ylab = "Proportion of Variance Explained",
+  main = "Scree Plot"
+)
+```
+
+```{r}
+# PCA Loadings
+
+loadings_table <- as.data.frame(pca_model$rotation)
+loadings_table$Variable <- rownames(loadings_table)
+loadings_table <- loadings_table %>%
+  relocate(Variable)
+
+kable(loadings_table, digits = 3, caption = "PCA Loadings")
+
+```
+
+## conclusion:
+
+Social media usage has a clear impact on students’ mental health, sleep, and academic performance, with higher usage linked to negative changes. Modeling results provide deeper insights: logistic regression identifies key factors affecting performance, while PCA highlights main patterns in the data. Overall, social media, sleep, and mental health are closely connected—while useful, excessive use may have negative effects.
